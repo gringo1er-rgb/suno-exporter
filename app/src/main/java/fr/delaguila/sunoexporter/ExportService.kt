@@ -145,7 +145,13 @@ class ExportService : Service() {
         val media = api.getBytes(mediaUrl)
         val plain = MangoCrypto.decryptMedia(rights, clip.id, media, api.currentToken())
 
-        val base = Store.sanitize("${meta.title} - ${meta.artist}")
+        val pattern = Prefs.filenamePattern(applicationContext)
+        val rawName = when (pattern) {
+            "title" -> meta.title
+            "artist_title" -> "${meta.artist} - ${meta.title}"
+            else -> "${meta.title} - ${meta.artist}"
+        }
+        val base = Store.sanitize(rawName)
         val m4aUri = Store.insert(applicationContext, "$base.m4a", "audio/mp4")
             ?: throw SunoException("Impossible de créer le fichier m4a")
         contentResolver.openOutputStream(m4aUri)?.use { it.write(plain) }

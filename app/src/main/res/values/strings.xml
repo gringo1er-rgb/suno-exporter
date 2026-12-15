@@ -44,4 +44,10 @@
     <string name="convert_started">Conversion de %1$d fichier(s) lancée</string>
     <string name="import_files">Importer…</string>
     <string name="delete_file">Supprimer le fichier</string>
+    <string name="name_pattern_title">Nom des fichiers exportés</string>
+    <string-array name="name_pattern_options">
+        <item>Titre - Artiste</item>
+        <item>Titre seul</item>
+        <item>Artiste - Titre</item>
+    </string-array>
 </resources>

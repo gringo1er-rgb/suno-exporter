@@ -22,6 +22,9 @@ class AccountFragment : Fragment() {
     private lateinit var detailText: TextView
     private lateinit var cookieInput: android.widget.EditText
     private lateinit var btnSaveCookie: Button
+    private lateinit var namePatternSpinner: android.widget.Spinner
+
+    private val patternValues = listOf("title_artist", "title", "artist_title")
 
     private val loginLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
@@ -36,6 +39,19 @@ class AccountFragment : Fragment() {
         btnLogout = view.findViewById(R.id.btn_logout)
         cookieInput = view.findViewById(R.id.cookie_input)
         btnSaveCookie = view.findViewById(R.id.btn_save_cookie)
+        namePatternSpinner = view.findViewById(R.id.spinner_name_pattern)
+
+        namePatternSpinner.adapter = android.widget.ArrayAdapter(
+            requireContext(), android.R.layout.simple_spinner_dropdown_item,
+            resources.getStringArray(R.array.name_pattern_options)
+        )
+        namePatternSpinner.setSelection(patternValues.indexOf(Prefs.filenamePattern(requireContext())).coerceAtLeast(0))
+        namePatternSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                Prefs.setFilenamePattern(requireContext(), patternValues[pos])
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
 
         btnSaveCookie.setOnClickListener {
             var text = cookieInput.text.toString().trim()

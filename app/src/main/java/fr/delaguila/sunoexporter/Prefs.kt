@@ -8,6 +8,7 @@ object Prefs {
     private const val FILE = "sunoexp"
     private const val KEY_SESSION = "clerk_session"
     private const val KEY_DEVICE = "device_id"
+    private const val KEY_NAME_PATTERN = "filename_pattern"
 
     private fun get(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -15,6 +16,13 @@ object Prefs {
 
     fun setSessionCookie(ctx: Context, v: String?) {
         get(ctx).edit().putString(KEY_SESSION, v).apply()
+    }
+
+    fun filenamePattern(ctx: Context): String =
+        get(ctx).getString(KEY_NAME_PATTERN, "title_artist") ?: "title_artist"
+
+    fun setFilenamePattern(ctx: Context, v: String) {
+        get(ctx).edit().putString(KEY_NAME_PATTERN, v).apply()
     }
 
     fun deviceId(ctx: Context): String {
