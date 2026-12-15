@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Suno Exporter</string>
+    <string name="tab_library">Bibliothèque</string>
+    <string name="tab_files">Fichiers</string>
+    <string name="tab_account">Compte</string>
+    <string name="login_title">Connexion Suno</string>
+
+    <string name="login_hint">Connectez-vous à suno.com dans la page ci-dessous (e-mail, Google, 2FA). L\'app détecte la session automatiquement.</string>
+    <string name="login_success">Session Suno captée ✔</string>
+    <string name="login_button">Se connecter à Suno</string>
+    <string name="logout_button">Se déconnecter</string>
+    <string name="status_connected">Connecté à Suno</string>
+    <string name="status_disconnected">Non connecté</string>
+    <string name="session_valid_days">Session valide encore %1$d jour(s).</string>
+    <string name="session_unknown">Session enregistrée.</string>
+    <string name="api_ok">API Suno OK — %1$d bibliothèque(s) accessible(s).</string>
+    <string name="api_ko">API Suno injoignable : %1$s</string>
+    <string name="account_legal">L\'app ouvre suno.com dans une WebView ; vos identifiants ne transitent que par Clerk (le fournisseur d\'authentification de Suno). Le cookie de session est stocké sur cet appareil. N\'exportez que la musique que vous avez le droit d\'exporter.</string>
+
+    <string name="not_logged_in">Ouvrez l\'onglet Compte pour vous connecter à Suno.</string>
+    <string name="loading_workspaces">Chargement des bibliothèques…</string>
+    <string name="no_workspaces">Aucune bibliothèque trouvée.</string>
+    <string name="all_workspaces">Toutes les bibliothèques</string>
+    <string name="search_hint">Rechercher titre, artiste, tags…</string>
+    <string name="select_all">Tout / Rien</string>
+    <string name="export_0">Exporter (0)</string>
+    <string name="export_n">Exporter (%1$d)</string>
+    <string name="export_started">Export de %1$d piste(s) lancé</string>
+    <string name="error_fmt">Erreur : %1$s</string>
+    <string name="reload">Recharger</string>
+
+    <string name="files_folder_hint">Dossier Téléchargements/SunoExport</string>
+    <string name="convert_0">Convertir en MP3 (0)</string>
+    <string name="convert_n">Convertir en MP3 (%1$d)</string>
+    <string name="convert_started">Conversion de %1$d fichier(s) lancée</string>
+    <string name="import_files">Importer…</string>
+    <string name="delete_file">Supprimer le fichier</string>
+</resources>

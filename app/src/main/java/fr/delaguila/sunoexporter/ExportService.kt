@@ -1,0 +1,239 @@
+package fr.delaguila.sunoexporter
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class JobState(
+    val running: Boolean = false,
+    val kind: String = "",
+    val current: Int = 0,
+    val total: Int = 0,
+    val message: String = "",
+    val errors: List<String> = emptyList()
+)
+
+class ExportService : Service() {
+
+    companion object {
+        const val ACTION_EXPORT = "fr.delaguila.sunoexporter.EXPORT"
+        const val ACTION_CONVERT = "fr.delaguila.sunoexporter.CONVERT"
+        const val EXTRA_CLIPS = "clips"
+        const val EXTRA_URIS = "uris"
+        private const val CHANNEL_ID = "suno_export"
+        private const val NOTIF_ID = 42
+
+        val state = MutableStateFlow(JobState())
+        private var runningJob: Job? = null
+
+        fun exportClips(ctx: Context, clips: List<Clip>) {
+            val arr = JSONArray()
+            clips.forEach { arr.put(it.raw) }
+            start(ctx, Intent(ctx, ExportService::class.java).apply {
+                action = ACTION_EXPORT
+                putExtra(EXTRA_CLIPS, arr.toString())
+            })
+        }
+
+        fun convertFiles(ctx: Context, uris: List<String>) {
+            start(ctx, Intent(ctx, ExportService::class.java).apply {
+                action = ACTION_CONVERT
+                putExtra(EXTRA_URIS, uris.toTypedArray())
+            })
+        }
+
+        private fun start(ctx: Context, intent: Intent) {
+            try {
+                androidx.core.content.ContextCompat.startForegroundService(ctx, intent)
+            } catch (_: Exception) {}
+        }
+    }
+
+    private val scope = CoroutineScope(Dispatchers.Default + Job())
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        createChannel()
+        if (runningJob?.isActive == true) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        startForeground(NOTIF_ID, buildNotification("Démarrage…"))
+        val action = intent?.action
+        when (action) {
+            ACTION_EXPORT -> {
+                val json = intent.getStringExtra(EXTRA_CLIPS) ?: "[]"
+                runningJob = scope.launch { runExport(json) }
+            }
+            ACTION_CONVERT -> {
+                val uris = intent.getStringArrayExtra(EXTRA_URIS)?.toList() ?: emptyList()
+                runningJob = scope.launch { runConvert(uris) }
+            }
+            else -> stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun update(kind: String, current: Int, total: Int, message: String, errors: List<String>) {
+        state.value = JobState(true, kind, current, total, message, errors)
+        val text = "$message (${current + 1}/$total)"
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIF_ID, buildNotification(text))
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val pi = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(text)
+            .setSmallIcon(R.drawable.ic_stat_note)
+            .setOngoing(true)
+            .setContentIntent(pi)
+            .build()
+    }
+
+    private fun createChannel() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Exports Suno", NotificationManager.IMPORTANCE_LOW)
+        )
+    }
+
+    private suspend fun runExport(clipsJson: String) {
+        val api = SunoApi(applicationContext)
+        val arr = JSONArray(clipsJson)
+        val errors = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val raw = arr.optJSONObject(i) ?: continue
+            val clip = rawToClip(raw) ?: continue
+            update("export", i, arr.length(), "Export de « ${clip.title} »", errors)
+            try {
+                exportOne(api, clip)
+            } catch (e: Exception) {
+                errors.add("${clip.title}: ${e.message}")
+            }
+        }
+        finishJob("Export terminé", errors)
+    }
+
+    private suspend fun exportOne(api: SunoApi, clip: Clip) {
+        val rights = api.mangoRights(clip.id)
+        val mediaUrl = MangoCrypto.mediaUrlFor(rights, clip.id)
+        val media = api.getBytes(mediaUrl)
+        val plain = MangoCrypto.decryptMedia(rights, clip.id, media)
+
+        val base = Store.sanitize("${clip.title} - ${clip.artist}")
+        val m4aUri = Store.insert(applicationContext, "$base.m4a", "audio/mp4")
+            ?: throw SunoException("Impossible de créer le fichier m4a")
+        contentResolver.openOutputStream(m4aUri)?.use { it.write(plain) }
+        Store.finish(applicationContext, m4aUri)
+
+        val txtUri = Store.insert(applicationContext, "$base.txt", "text/plain")
+        txtUri?.let {
+            contentResolver.openOutputStream(it)?.use { os -> os.write(Sidecar.build(clip).toByteArray()) }
+            Store.finish(applicationContext, it)
+        }
+    }
+
+    private suspend fun runConvert(uriStrings: List<String>) {
+        val api = SunoApi(applicationContext)
+        val errors = ArrayList<String>()
+        val files = Store.list(applicationContext).associateBy { it.uri.toString() }
+        for ((i, us) in uriStrings.withIndex()) {
+            val file = files[us] ?: continue
+            update("convert", i, uriStrings.size, "Conversion de « ${file.name} »", errors)
+            try {
+                val sidecarText = Store.sidecarText(applicationContext, file)
+                val meta = sidecarText?.let { Sidecar.parse(it) }
+                var cover: ByteArray? = null
+                var mime = "image/jpeg"
+                if (meta != null && meta.imageUrl.startsWith("http")) {
+                    try { cover = api.getBytes(meta.imageUrl) } catch (_: Exception) {}
+                }
+                val outName = file.baseName + ".mp3"
+                val outUri = Store.insert(applicationContext, outName, "audio/mpeg")
+                    ?: throw SunoException("Impossible de créer le MP3")
+                contentResolver.openOutputStream(outUri)?.use { os ->
+                    Mp3Converter.convert(applicationContext, file.uri, meta, cover, mime, os)
+                }
+                Store.finish(applicationContext, outUri)
+            } catch (e: Exception) {
+                errors.add("${file.name}: ${e.message}")
+            }
+        }
+        finishJob("Conversion terminée", errors)
+    }
+
+    private fun rawToClip(raw: JSONObject): Clip? {
+        // Reuse SunoApi.normalize logic via a minimal path: store raw and re-fetch is wasteful;
+        // instead parse the fields we serialized.
+        val id = raw.optString("id").ifBlank { return null }
+        val tagsArr = raw.optJSONArray("tags")
+        val tags = when {
+            tagsArr != null -> (0 until tagsArr.length()).mapNotNull { tagsArr.optString(it, null) }.joinToString(", ")
+            else -> raw.optString("tags", "")
+        }
+        val lyricsObj = raw.optJSONObject("lyrics")
+        val lyrics = raw.optString("lyrics", "").ifBlank { lyricsObj?.optString("lyrics", "") ?: "" }
+        return Clip(
+            id = id,
+            title = raw.optString("title").ifBlank { "Suno Track" },
+            artist = raw.optString("display_name").ifBlank { raw.optString("author").ifBlank { "Suno AI" } },
+            tags = tags,
+            model = raw.optString("major_model_version", ""),
+            duration = raw.optDouble("duration", 0.0),
+            createdAt = raw.optString("created_at", ""),
+            prompt = raw.optString("prompt").ifBlank { raw.optString("gpt_description_prompt", "") },
+            lyrics = lyrics,
+            imageUrl = raw.optString("image_large_url").ifBlank { raw.optString("image_url", "") },
+            audioUrl = raw.optString("audio_url", ""),
+            workspaceId = raw.optJSONObject("project")?.optString("id").orEmpty(),
+            raw = raw
+        )
+    }
+
+    private fun finishJob(message: String, errors: List<String>) {
+        state.value = JobState(false, "", 0, 0, message, errors)
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val pi = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val text = if (errors.isEmpty()) message else "$message — ${errors.size} erreur(s)"
+        nm.notify(NOTIF_ID, NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(text)
+            .setStyle(NotificationCompat.InboxStyle().also { s ->
+                s.setBigContentTitle(text)
+                errors.takeLast(6).forEach { s.addLine(it) }
+            })
+            .setSmallIcon(R.drawable.ic_stat_note)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build())
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+}
