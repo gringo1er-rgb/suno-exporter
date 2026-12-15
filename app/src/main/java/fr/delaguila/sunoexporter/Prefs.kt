@@ -10,6 +10,7 @@ object Prefs {
     private const val KEY_DEVICE = "device_id"
     private const val KEY_NAME_PATTERN = "filename_pattern"
     private const val KEY_TREE_URI = "export_tree_uri"
+    private const val KEY_DELETE_SOURCES = "delete_sources_after_convert"
 
     private fun get(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -23,6 +24,13 @@ object Prefs {
         get(ctx).getString(KEY_NAME_PATTERN, "title_artist") ?: "title_artist"
 
     fun exportTreeUri(ctx: Context): String? = get(ctx).getString(KEY_TREE_URI, null)
+
+    fun deleteSourcesAfterConvert(ctx: Context): Boolean =
+        get(ctx).getBoolean(KEY_DELETE_SOURCES, true)
+
+    fun setDeleteSourcesAfterConvert(ctx: Context, v: Boolean) {
+        get(ctx).edit().putBoolean(KEY_DELETE_SOURCES, v).apply()
+    }
 
     fun setExportTreeUri(ctx: Context, v: String?) {
         get(ctx).edit().putString(KEY_TREE_URI, v).apply()

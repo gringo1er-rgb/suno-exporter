@@ -126,15 +126,17 @@ object Store {
     }
 
     /** Find the .txt sidecar matching an audio file's base name. */
-    fun sidecarText(ctx: Context, file: StoredFile): String? {
-        val match = list(ctx).firstOrNull { it.ext == "txt" && it.baseName == file.baseName }
-            ?: return null
-        return try {
-            ctx.contentResolver.openInputStream(match.uri)?.use { it.readBytes().decodeToString() }
-        } catch (_: Exception) {
-            null
-        }
+    fun sidecarFor(ctx: Context, file: StoredFile): StoredFile? =
+        list(ctx).firstOrNull { it.ext == "txt" && it.baseName == file.baseName }
+
+    fun readText(ctx: Context, file: StoredFile): String? = try {
+        ctx.contentResolver.openInputStream(file.uri)?.use { it.readBytes().decodeToString() }
+    } catch (_: Exception) {
+        null
     }
+
+    fun sidecarText(ctx: Context, file: StoredFile): String? =
+        sidecarFor(ctx, file)?.let { readText(ctx, it) }
 
     fun sanitize(name: String): String =
         name.replace(Regex("[\\\\/:*?\"<>|]"), "_").replace(Regex("\\s+"), " ").trim().take(100)

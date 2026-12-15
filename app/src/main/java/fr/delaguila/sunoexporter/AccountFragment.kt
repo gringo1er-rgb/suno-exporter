@@ -72,6 +72,11 @@ class AccountFragment : Fragment() {
         folderCurrent = view.findViewById(R.id.folder_current)
         btnChooseFolder = view.findViewById(R.id.btn_choose_folder)
         btnResetFolder = view.findViewById(R.id.btn_reset_folder)
+        val checkDelete = view.findViewById<android.widget.CheckBox>(R.id.check_delete_sources)
+        checkDelete.isChecked = Prefs.deleteSourcesAfterConvert(requireContext())
+        checkDelete.setOnCheckedChangeListener { _, checked ->
+            Prefs.setDeleteSourcesAfterConvert(requireContext(), checked)
+        }
         updateFolderLabel()
         btnChooseFolder.setOnClickListener { pickTree.launch(null) }
         btnResetFolder.setOnClickListener {

@@ -82,6 +82,13 @@
             android:layout_height="wrap_content"
             android:text="@string/reset_folder" />
 
+        <CheckBox
+            android:id="@+id/check_delete_sources"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/delete_sources_title" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

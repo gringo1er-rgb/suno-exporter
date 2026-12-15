@@ -179,7 +179,8 @@ class ExportService : Service() {
             val file = files[us] ?: continue
             update("convert", i, uriStrings.size, "Conversion de « ${file.name} »", errors)
             try {
-                val sidecarText = Store.sidecarText(applicationContext, file)
+                val sidecar = Store.sidecarFor(applicationContext, file)
+                val sidecarText = sidecar?.let { Store.readText(applicationContext, it) }
                 val meta = sidecarText?.let { Sidecar.parse(it) }
                 var cover: ByteArray? = null
                 var mime = "image/jpeg"
@@ -206,7 +207,13 @@ class ExportService : Service() {
                     Mp3Converter.convert(applicationContext, file.uri, meta, cover, mime, os)
                 }
                 Store.finish(applicationContext, outUri)
-                if (coverError != null) errors.add("${file.name}: pochette non récupérée ($coverError)")
+                if (coverError != null) {
+                    errors.add("${file.name}: pochette non récupérée ($coverError)")
+                } else if (Prefs.deleteSourcesAfterConvert(applicationContext)) {
+                    // MP3 créé sans erreur : on retire la source m4a et son sidecar.
+                    Store.delete(applicationContext, file.uri)
+                    sidecar?.let { Store.delete(applicationContext, it.uri) }
+                }
             } catch (e: Exception) {
                 errors.add("${file.name}: ${e.message}")
             }
