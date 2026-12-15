@@ -139,7 +139,7 @@ class ExportService : Service() {
         val rights = api.mangoRights(clip.id)
         val mediaUrl = MangoCrypto.mediaUrlFor(rights, clip.id)
         val media = api.getBytes(mediaUrl)
-        val plain = MangoCrypto.decryptMedia(rights, clip.id, media)
+        val plain = MangoCrypto.decryptMedia(rights, clip.id, media, api.currentToken())
 
         val base = Store.sanitize("${clip.title} - ${clip.artist}")
         val m4aUri = Store.insert(applicationContext, "$base.m4a", "audio/mp4")

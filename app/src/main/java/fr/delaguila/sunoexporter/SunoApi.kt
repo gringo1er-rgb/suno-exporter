@@ -200,6 +200,9 @@ class SunoApi(private val ctx: Context) {
         return data.optJSONObject("data") ?: data
     }
 
+    /** JWT d'accès courant — sert de KEK (SHA-256) au déchiffrement Mango. */
+    suspend fun currentToken(): String? = ClerkAuth.accessToken(ctx)
+
     /** Raw GET returning bytes (media CDN, cover art). */
     suspend fun getBytes(url: String): ByteArray = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(url).header("User-Agent", UA).get().build()

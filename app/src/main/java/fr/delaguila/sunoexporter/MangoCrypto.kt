@@ -91,24 +91,30 @@ object MangoCrypto {
 
     /**
      * Déchiffre le média chiffré d'un clip.
+     * @param jwt token d'accès Clerk courant — depuis fin 2026 le payload
+     *        rights ne contient plus de `glt` : la KEK est SHA-256 du JWT.
      * @return octets du conteneur ISO-BMFF (Opus ou AAC dedans) ou WebM.
      */
-    fun decryptMedia(rights: JSONObject, clipId: String, media: ByteArray): ByteArray {
+    fun decryptMedia(rights: JSONObject, clipId: String, media: ByteArray, jwt: String? = null): ByteArray {
+        // Flux direct non chiffré (Suno en sert parfois).
+        if (looksLikeMedia(media)) return media
         val data = rights.optJSONObject("data")
-        val glts = listOf(
-            rights.optString("glt", ""),
-            data?.optString("glt", "") ?: ""
-        ).filter { it.isNotBlank() }.distinct()
+        val glt = rights.optString("glt", "").ifBlank { data?.optString("glt", "") ?: "" }
         val keyStr = rights.optString("key", "").ifBlank { data?.optString("key", "") ?: "" }
         val ivStr = rights.optString("iv", "").ifBlank { data?.optString("iv", "") ?: "" }
         if (keyStr.isBlank() || ivStr.isBlank())
             throw SunoException("Payload rights sans key/iv (clip $clipId) — champs : ${fieldNames(rights)}")
-        if (glts.isEmpty())
-            throw SunoException("Payload rights sans glt (clip $clipId) — champs : ${fieldNames(rights)}")
+        // KEK : SHA-256 du JWT d'accès (flux connecté actuel), puis celle du
+        // glt (ancienne variante / flux anonyme).
+        val userKeys = ArrayList<SecretKeySpec>(2)
+        if (!jwt.isNullOrBlank()) userKeys.add(SecretKeySpec(sha256(jwt), "AES"))
+        if (glt.isNotBlank()) userKeys.add(SecretKeySpec(sha256(glt), "AES"))
+        if (userKeys.isEmpty())
+            throw SunoException("Payload rights sans glt et token absent (clip $clipId) — champs : ${fieldNames(rights)}")
 
         // AAD : l'implémentation de référence utilise l'identifiant de clip ;
         // certaines réponses portent un champ "aad" distinct. Les deux, clipId d'abord.
-        val aads = ArrayList<ByteArray>()
+        val aads = ArrayList<ByteArray>(2)
         aads.add(clipId.toByteArray())
         val aadField = rights.optString("aad", "").ifBlank { data?.optString("aad", "") ?: "" }
         if (aadField.isNotBlank() && aadField != clipId) aads.add(aadField.toByteArray())
@@ -116,8 +122,7 @@ object MangoCrypto {
         val keyVariants = decodeVariants(keyStr)
         val ivVariants = decodeVariants(ivStr)
 
-        for (glt in glts) {
-            val userKey = SecretKeySpec(sha256(glt), "AES")
+        for (userKey in userKeys) {
             for (aad in aads) {
                 for (keyRaw in keyVariants) {
                     for (ivRaw in ivVariants) {
@@ -138,8 +143,9 @@ object MangoCrypto {
         }
         throw SunoException(
             "Déchiffrement impossible après toutes variantes (clip $clipId) — " +
-                "champs rights : ${fieldNames(rights)} ; média ${media.size} octets. " +
-                "Les clés expirent vite : relancez l'export."
+                "champs rights : ${fieldNames(rights)} ; KEK essayées : " +
+                "${if (jwt != null) "jwt" else ""}${if (glt.isNotBlank()) (if (jwt != null) "+glt" else "glt") else ""} ; " +
+                "média ${media.size} octets. Les droits expirent vite : relancez l'export."
         )
     }
 
