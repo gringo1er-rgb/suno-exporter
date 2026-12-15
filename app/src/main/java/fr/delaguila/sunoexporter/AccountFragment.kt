@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.widget.Button
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -19,6 +20,8 @@ class AccountFragment : Fragment() {
     private lateinit var btnLogin: Button
     private lateinit var btnLogout: Button
     private lateinit var detailText: TextView
+    private lateinit var cookieInput: android.widget.EditText
+    private lateinit var btnSaveCookie: Button
 
     private val loginLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
@@ -31,6 +34,24 @@ class AccountFragment : Fragment() {
         detailText = view.findViewById(R.id.account_detail)
         btnLogin = view.findViewById(R.id.btn_login)
         btnLogout = view.findViewById(R.id.btn_logout)
+        cookieInput = view.findViewById(R.id.cookie_input)
+        btnSaveCookie = view.findViewById(R.id.btn_save_cookie)
+
+        btnSaveCookie.setOnClickListener {
+            var text = cookieInput.text.toString().trim()
+            if (text.contains("__session=")) {
+                text = parseSessionCookie(text) ?: text
+            }
+            if (ClerkAuth.decodeJwt(text) != null) {
+                Prefs.setSessionCookie(requireContext(), text)
+                ClerkAuth.invalidate()
+                cookieInput.setText("")
+                Toast.makeText(requireContext(), R.string.cookie_saved, Toast.LENGTH_SHORT).show()
+                refresh()
+            } else {
+                Toast.makeText(requireContext(), R.string.cookie_invalid, Toast.LENGTH_LONG).show()
+            }
+        }
 
         btnLogin.setOnClickListener {
             loginLauncher.launch(Intent(requireContext(), LoginActivity::class.java))
@@ -51,7 +72,7 @@ class AccountFragment : Fragment() {
         if (session == null) {
             statusText.text = getString(R.string.status_disconnected)
             btnLogout.visibility = View.GONE
-            detailText.text = getString(R.string.login_hint)
+            detailText.text = getString(R.string.login_hint) + "\n\n" + getString(R.string.email_password_hint)
         } else {
             statusText.text = getString(R.string.status_connected)
             btnLogout.visibility = View.VISIBLE

@@ -18,6 +18,14 @@
     <string name="api_ko">API Suno injoignable : %1$s</string>
     <string name="account_legal">L\'app ouvre suno.com dans une WebView ; vos identifiants ne transitent que par Clerk (le fournisseur d\'authentification de Suno). Le cookie de session est stocké sur cet appareil. N\'exportez que la musique que vous avez le droit d\'exporter.</string>
 
+    <string name="manual_cookie_title">Solution de secours : coller le cookie de session</string>
+    <string name="manual_cookie_hint">Si Google refuse la connexion dans l\'app (« application non sécurisée ») : sur un ordinateur, connectez-vous à suno.com dans Chrome, ouvrez les outils de développement (F12) → Application → Cookies → https://suno.com → copiez la valeur de __session, puis collez-la ici (le texte complet « __session=… » fonctionne aussi).</string>
+    <string name="manual_cookie_placeholder">Collez ici la valeur du cookie __session</string>
+    <string name="save_cookie">Enregistrer la session</string>
+    <string name="cookie_saved">Session enregistrée ✔</string>
+    <string name="cookie_invalid">Ce n\'est pas un JWT Clerk valide</string>
+    <string name="email_password_hint">Astuce : dans la page de connexion, « Forgot password ? » permet de définir un mot de passe sur un compte Google ; la connexion e-mail/mot de passe fonctionne toujours dans l\'app.</string>
+
     <string name="not_logged_in">Ouvrez l\'onglet Compte pour vous connecter à Suno.</string>
     <string name="loading_workspaces">Chargement des bibliothèques…</string>
     <string name="no_workspaces">Aucune bibliothèque trouvée.</string>

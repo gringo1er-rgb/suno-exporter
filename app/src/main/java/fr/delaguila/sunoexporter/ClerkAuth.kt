@@ -64,7 +64,7 @@ object ClerkAuth {
                     .header("Accept", "application/json")
                     .header("Origin", "https://suno.com")
                     .header("Referer", "https://suno.com/")
-                    .get()
+                    .post(okhttp3.RequestBody.create(null, ByteArray(0)))
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {

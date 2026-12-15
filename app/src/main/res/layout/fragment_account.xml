@@ -41,6 +41,41 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:text="@string/manual_cookie_title" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="12sp"
+            android:textColor="?android:textColorSecondary"
+            android:text="@string/manual_cookie_hint" />
+
+        <EditText
+            android:id="@+id/cookie_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="@string/manual_cookie_placeholder"
+            android:inputType="textMultiLine"
+            android:minLines="2"
+            android:textSize="12sp"
+            android:importantForAutofill="no" />
+
+        <Button
+            android:id="@+id/btn_save_cookie"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/save_cookie" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:layout_marginTop="32dp"
             android:textSize="12sp"
             android:textColor="?android:textColorSecondary"
