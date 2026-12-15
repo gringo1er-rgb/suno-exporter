@@ -136,12 +136,16 @@ class ExportService : Service() {
     }
 
     private suspend fun exportOne(api: SunoApi, clip: Clip) {
+        // Le feed ne fournit plus la durée ni parfois les paroles : on
+        // rafraîchit la fiche du clip si des champs du sidecar manquent.
+        val meta = if (clip.duration <= 0.0 || clip.lyrics.isBlank() || clip.imageUrl.isBlank())
+            api.clip(clip.id) ?: clip else clip
         val rights = api.mangoRights(clip.id)
         val mediaUrl = MangoCrypto.mediaUrlFor(rights, clip.id)
         val media = api.getBytes(mediaUrl)
         val plain = MangoCrypto.decryptMedia(rights, clip.id, media, api.currentToken())
 
-        val base = Store.sanitize("${clip.title} - ${clip.artist}")
+        val base = Store.sanitize("${meta.title} - ${meta.artist}")
         val m4aUri = Store.insert(applicationContext, "$base.m4a", "audio/mp4")
             ?: throw SunoException("Impossible de créer le fichier m4a")
         contentResolver.openOutputStream(m4aUri)?.use { it.write(plain) }
@@ -149,7 +153,7 @@ class ExportService : Service() {
 
         val txtUri = Store.insert(applicationContext, "$base.txt", "text/plain")
         txtUri?.let {
-            contentResolver.openOutputStream(it)?.use { os -> os.write(Sidecar.build(clip).toByteArray()) }
+            contentResolver.openOutputStream(it)?.use { os -> os.write(Sidecar.build(meta).toByteArray()) }
             Store.finish(applicationContext, it)
         }
     }
@@ -200,7 +204,7 @@ class ExportService : Service() {
             artist = raw.optString("display_name").ifBlank { raw.optString("author").ifBlank { "Suno AI" } },
             tags = tags,
             model = raw.optString("major_model_version", ""),
-            duration = raw.optDouble("duration", 0.0),
+            duration = extractDuration(raw),
             createdAt = raw.optString("created_at", ""),
             prompt = raw.optString("prompt").ifBlank { raw.optString("gpt_description_prompt", "") },
             lyrics = lyrics,

@@ -28,7 +28,43 @@ data class Clip(
     val workspaceId: String,
     val raw: JSONObject
 ) {
-    fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title)
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id).put("title", title).put("display_name", artist)
+        .put("tags", tags).put("major_model_version", model)
+        .put("duration", duration).put("created_at", createdAt)
+        .put("prompt", prompt).put("lyrics", lyrics)
+        .put("image_large_url", imageUrl).put("audio_url", audioUrl)
+        .put("project", JSONObject().put("id", workspaceId))
+}
+
+/** Durée en secondes cherchée dans toutes les formes connues du payload
+ *  (le feed v3 ne la fournit plus toujours au même endroit). */
+internal fun extractDuration(raw: JSONObject): Double {
+    fun parse(v: Any?): Double? = when (v) {
+        is Number -> v.toDouble().takeIf { it > 0 }
+        is String -> v.trim().let { s ->
+            if (s.contains(":")) {
+                val p = s.split(":").mapNotNull { it.toIntOrNull() }
+                when (p.size) {
+                    2 -> (p[0] * 60 + p[1]).toDouble()
+                    3 -> (p[0] * 3600 + p[1] * 60 + p[2]).toDouble()
+                    else -> null
+                }.takeIf { it != null && it > 0 }
+            } else s.toDoubleOrNull()?.takeIf { it > 0 }
+        }
+        else -> null
+    }
+    for (k in listOf("duration", "duration_s", "audio_duration")) parse(raw.opt(k))?.let { return it }
+    for (k in listOf("entity", "metadata", "clip", "data")) {
+        val inner = raw.optJSONObject(k) ?: continue
+        for (kk in listOf("duration", "duration_s", "audio_duration")) parse(inner.opt(kk))?.let { return it }
+    }
+    (raw.optJSONArray("media_urls") ?: raw.optJSONObject("data")?.optJSONArray("media_urls"))?.let { arr ->
+        for (i in 0 until arr.length()) {
+            parse(arr.optJSONObject(i)?.opt("duration"))?.let { return it }
+        }
+    }
+    return 0.0
 }
 
 class SunoException(message: String, val status: Int = 0) : Exception(message)
@@ -171,7 +207,7 @@ class SunoApi(private val ctx: Context) {
             artist = raw.optString("display_name").ifBlank { raw.optString("author").ifBlank { "Suno AI" } },
             tags = tags,
             model = raw.optString("major_model_version").ifBlank { raw.optString("model_version", "") },
-            duration = raw.optDouble("duration", 0.0),
+            duration = extractDuration(raw),
             createdAt = raw.optString("created_at", ""),
             prompt = raw.optString("prompt").ifBlank { raw.optString("gpt_description_prompt", "") },
             lyrics = lyrics,

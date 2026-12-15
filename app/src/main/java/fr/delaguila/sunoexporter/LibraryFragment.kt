@@ -240,7 +240,7 @@ class LibraryFragment : Fragment() {
             if (clip.model.isNotBlank()) sub.append(" · ").append(clip.model)
             holder.subtitle.text = sub
             val d = clip.duration.toInt()
-            holder.duration.text = String.format("%d:%02d", d / 60, d % 60)
+            holder.duration.text = if (d > 0) String.format("%d:%02d", d / 60, d % 60) else "–:–"
             holder.check.setOnCheckedChangeListener(null)
             holder.check.isChecked = selected.contains(clip.id)
             holder.check.setOnCheckedChangeListener { _, checked -> onToggle(clip, checked) }
