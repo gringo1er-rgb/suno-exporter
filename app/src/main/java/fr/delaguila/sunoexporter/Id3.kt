@@ -59,8 +59,9 @@ object Id3 {
             val data = ByteArrayOutputStream()
             data.write(0) // ISO-8859-1 encoding byte
             data.write(coverMime.toByteArray(LATIN1))
-            data.write(0) // picture type: front cover
-            data.write(0)
+            data.write(0) // terminateur du MIME
+            data.write(3) // type d'image : 3 = pochette frontale
+            data.write(0) // description vide, terminée par 0x00
             data.write(coverBytes)
             body.write(frame("APIC", data.toByteArray()))
         }

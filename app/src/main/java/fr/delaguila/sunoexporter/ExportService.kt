@@ -176,8 +176,21 @@ class ExportService : Service() {
                 val meta = sidecarText?.let { Sidecar.parse(it) }
                 var cover: ByteArray? = null
                 var mime = "image/jpeg"
-                if (meta != null && meta.imageUrl.startsWith("http")) {
-                    try { cover = api.getBytes(meta.imageUrl) } catch (_: Exception) {}
+                var coverError: String? = null
+                var imgUrl = meta?.imageUrl ?: ""
+                if (!imgUrl.startsWith("http") && meta?.clipId?.isNotBlank() == true) {
+                    // Sidecar d'une version antérieure sans image_url : on
+                    // récupère l'URL depuis la fiche du clip.
+                    imgUrl = runCatching { api.clip(meta.clipId)?.imageUrl ?: "" }.getOrDefault("")
+                }
+                if (imgUrl.startsWith("http")) {
+                    try {
+                        cover = api.getBytes(imgUrl)
+                        mime = sniffImageMime(cover)
+                    } catch (e: Exception) {
+                        cover = null
+                        coverError = e.message ?: e.javaClass.simpleName
+                    }
                 }
                 val outName = file.baseName + ".mp3"
                 val outUri = Store.insert(applicationContext, outName, "audio/mpeg")
@@ -186,6 +199,7 @@ class ExportService : Service() {
                     Mp3Converter.convert(applicationContext, file.uri, meta, cover, mime, os)
                 }
                 Store.finish(applicationContext, outUri)
+                if (coverError != null) errors.add("${file.name}: pochette non récupérée ($coverError)")
             } catch (e: Exception) {
                 errors.add("${file.name}: ${e.message}")
             }
@@ -219,6 +233,15 @@ class ExportService : Service() {
             workspaceId = raw.optJSONObject("project")?.optString("id").orEmpty(),
             raw = raw
         )
+    }
+
+    private fun sniffImageMime(b: ByteArray): String = when {
+        b.size >= 8 && b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() &&
+            b[2] == 'N'.code.toByte() && b[3] == 'G'.code.toByte() -> "image/png"
+        b.size >= 12 && String(b, 0, 4, Charsets.ISO_8859_1) == "RIFF" &&
+            String(b, 8, 4, Charsets.ISO_8859_1) == "WEBP" -> "image/webp"
+        b.size >= 3 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte() -> "image/jpeg"
+        else -> "image/jpeg"
     }
 
     private fun finishJob(message: String, errors: List<String>) {

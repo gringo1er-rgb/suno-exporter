@@ -241,7 +241,8 @@ class SunoApi(private val ctx: Context) {
 
     /** Raw GET returning bytes (media CDN, cover art). */
     suspend fun getBytes(url: String): ByteArray = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(url).header("User-Agent", UA).get().build()
+        val req = Request.Builder().url(url).header("User-Agent", UA)
+            .header("Referer", "https://suno.com/").get().build()
         http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw SunoException("HTTP ${resp.code} sur le média", resp.code)
             resp.body?.bytes() ?: throw SunoException("Réponse vide pour $url")
