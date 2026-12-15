@@ -38,6 +38,15 @@
             android:textColor="?android:textColorSecondary" />
     </LinearLayout>
 
+    <ImageButton
+        android:id="@+id/clip_play"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="4dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/play_desc"
+        android:src="@drawable/ic_play" />
+
     <TextView
         android:id="@+id/clip_duration"
         android:layout_width="wrap_content"

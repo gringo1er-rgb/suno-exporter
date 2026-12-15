@@ -223,6 +223,7 @@ class LibraryFragment : Fragment() {
             val title: TextView = v.findViewById(R.id.clip_title)
             val subtitle: TextView = v.findViewById(R.id.clip_subtitle)
             val duration: TextView = v.findViewById(R.id.clip_duration)
+            val play: ImageButton = v.findViewById(R.id.clip_play)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -245,6 +246,45 @@ class LibraryFragment : Fragment() {
             holder.check.isChecked = selected.contains(clip.id)
             holder.check.setOnCheckedChangeListener { _, checked -> onToggle(clip, checked) }
             holder.itemView.setOnClickListener { holder.check.isChecked = !holder.check.isChecked }
+            bindPlayIcon(holder, clip)
+            holder.play.setOnClickListener {
+                lifecycleScope.launch {
+                    try {
+                        Player.toggle(requireContext(), api, clip)
+                    } catch (e: Exception) {
+                        if (isResumed) Toast.makeText(requireContext(),
+                            getString(R.string.play_failed, e.message ?: e.javaClass.simpleName),
+                            Toast.LENGTH_LONG).show()
+                    }
+                    refreshPlayIcons()
+                }
+                refreshPlayIcons()
+            }
         }
+
+        private fun bindPlayIcon(holder: ClipAdapter.VH, clip: Clip) {
+            holder.play.setImageResource(
+                when (val s = Player.state) {
+                    is Player.State.Playing -> if (s.clipId == clip.id) R.drawable.ic_stop else R.drawable.ic_play
+                    is Player.State.Loading -> if (s.clipId == clip.id) R.drawable.ic_loading else R.drawable.ic_play
+                    else -> R.drawable.ic_play
+                }
+            )
+        }
+    }
+
+    private fun refreshPlayIcons() {
+        if (::adapter.isInitialized) adapter.notifyDataSetChanged()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Player.setListener { activity?.runOnUiThread { if (isResumed) refreshPlayIcons() } }
+    }
+
+    override fun onPause() {
+        Player.setListener(null)
+        Player.stop() // l'aperçu n'a pas vocation à continuer en arrière-plan
+        super.onPause()
     }
 }

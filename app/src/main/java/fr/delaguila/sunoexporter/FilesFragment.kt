@@ -189,6 +189,47 @@ class FilesFragment : Fragment() {
                     .show()
                 true
             }
+            if (f.ext == "mp3") {
+                holder.itemView.setOnClickListener { openInExplorer(f) }
+            }
+        }
+
+        /** Clic sur un MP3 : ouvre le dossier contenant dans l'explorateur système. */
+        private fun openInExplorer(file: StoredFile) {
+            val ctx = requireContext()
+            val folder: android.net.Uri? = runCatching {
+                val treeUriStr = Prefs.exportTreeUri(ctx)
+                if (treeUriStr != null) {
+                    val treeUri = android.net.Uri.parse(treeUriStr)
+                    val docId = android.provider.DocumentsContract.getDocumentId(file.uri)
+                    val parent = docId.substringBeforeLast('/', "")
+                    if (parent.isEmpty()) treeUri
+                    else android.provider.DocumentsContract.buildDocumentUri(treeUri.authority, parent)
+                } else {
+                    android.net.Uri.parse(
+                        "content://com.android.externalstorage.documents/document/primary%3ADownload%2FSunoExport"
+                    )
+                }
+            }.getOrNull()
+            val openFolder = folder?.let {
+                android.content.Intent(android.content.Intent.ACTION_VIEW)
+                    .setDataAndType(it, "vnd.android.document/directory")
+                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            try {
+                startActivity(openFolder!!)
+            } catch (_: Exception) {
+                // Repli : lire le MP3 lui-même (lecteur audio).
+                runCatching {
+                    startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW)
+                            .setDataAndType(file.uri, "audio/mpeg")
+                            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    )
+                }.onFailure {
+                    if (isResumed) Toast.makeText(ctx, "Explorateur de fichiers indisponible", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
