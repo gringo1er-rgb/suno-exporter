@@ -91,8 +91,10 @@ class FilesFragment : Fragment() {
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
+            var wasRunning = false
             ExportService.state.collect { st ->
                 if (st.running) {
+                    wasRunning = true
                     jobProgress.visibility = View.VISIBLE
                     jobProgress.max = if (st.total > 0) st.total else 1
                     jobProgress.progress = st.current
@@ -102,6 +104,19 @@ class FilesFragment : Fragment() {
                     jobText.text = if (st.errors.isEmpty()) st.message
                         else st.errors.joinToString("\n").take(300)
                     if (st.message.isNotEmpty()) reload()
+                    // Pop-up de fin de traitement (export ou conversion).
+                    if (wasRunning && st.message.isNotEmpty() && isResumed) {
+                        wasRunning = false
+                        val body = if (st.errors.isEmpty()) "Aucune erreur."
+                            else st.errors.joinToString("\n").take(1000)
+                        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                            .setTitle(st.message)
+                            .setMessage(body)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show()
+                    } else if (wasRunning) {
+                        wasRunning = false
+                    }
                 }
             }
         }
@@ -109,6 +124,8 @@ class FilesFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        view?.findViewById<TextView>(R.id.folder_hint)?.text =
+            "Dossier ${Store.folderLabel(requireContext())}"
         reload()
     }
 

@@ -36,7 +36,9 @@ class ExportService : Service() {
         const val EXTRA_CLIPS = "clips"
         const val EXTRA_URIS = "uris"
         private const val CHANNEL_ID = "suno_export"
+        private const val ALERT_CHANNEL_ID = "suno_alert"
         private const val NOTIF_ID = 42
+        private const val ALERT_ID = 43
 
         val state = MutableStateFlow(JobState())
         private var runningJob: Job? = null
@@ -115,6 +117,11 @@ class ExportService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Exports Suno", NotificationManager.IMPORTANCE_LOW)
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(ALERT_CHANNEL_ID, "Fin de traitement", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Alerte quand un export ou une conversion est terminé"
+            }
         )
     }
 
@@ -251,7 +258,9 @@ class ExportService : Service() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val text = if (errors.isEmpty()) message else "$message — ${errors.size} erreur(s)"
-        nm.notify(NOTIF_ID, NotificationCompat.Builder(this, CHANNEL_ID)
+        // Alerte tête haute sur le canal « Fin de traitement » : sonore et visible
+        // même si la notification de progression (canal discret) est passée sous silence.
+        nm.notify(ALERT_ID, NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
             .setStyle(NotificationCompat.InboxStyle().also { s ->
@@ -259,6 +268,8 @@ class ExportService : Service() {
                 errors.takeLast(6).forEach { s.addLine(it) }
             })
             .setSmallIcon(R.drawable.ic_stat_note)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build())

@@ -58,6 +58,36 @@
             android:layout_marginTop="28dp"
             android:textSize="14sp"
             android:textStyle="bold"
+            android:text="@string/export_folder_title" />
+
+        <TextView
+            android:id="@+id/folder_current"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="13sp"
+            android:textColor="?android:textColorSecondary" />
+
+        <Button
+            android:id="@+id/btn_choose_folder"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/choose_folder" />
+
+        <Button
+            android:id="@+id/btn_reset_folder"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/reset_folder" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:textSize="14sp"
+            android:textStyle="bold"
             android:text="@string/manual_cookie_title" />
 
         <TextView

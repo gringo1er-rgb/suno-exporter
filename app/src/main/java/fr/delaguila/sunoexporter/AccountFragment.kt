@@ -23,11 +23,27 @@ class AccountFragment : Fragment() {
     private lateinit var cookieInput: android.widget.EditText
     private lateinit var btnSaveCookie: Button
     private lateinit var namePatternSpinner: android.widget.Spinner
+    private lateinit var folderCurrent: TextView
+    private lateinit var btnChooseFolder: Button
+    private lateinit var btnResetFolder: Button
 
     private val patternValues = listOf("title_artist", "title", "artist_title")
 
     private val loginLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
+
+    private val pickTree =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                runCatching { requireContext().contentResolver.takePersistableUriPermission(uri, flags) }
+                Prefs.setExportTreeUri(requireContext(), uri.toString())
+                updateFolderLabel()
+                Toast.makeText(requireContext(),
+                    getString(R.string.folder_changed, Store.folderLabel(requireContext())),
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, s: Bundle?): View =
         inflater.inflate(R.layout.fragment_account, container, false)
@@ -53,6 +69,22 @@ class AccountFragment : Fragment() {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
         }
 
+        folderCurrent = view.findViewById(R.id.folder_current)
+        btnChooseFolder = view.findViewById(R.id.btn_choose_folder)
+        btnResetFolder = view.findViewById(R.id.btn_reset_folder)
+        updateFolderLabel()
+        btnChooseFolder.setOnClickListener { pickTree.launch(null) }
+        btnResetFolder.setOnClickListener {
+            Prefs.exportTreeUri(requireContext())?.let { s ->
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                runCatching { requireContext().contentResolver.releasePersistableUriPermission(android.net.Uri.parse(s), flags) }
+            }
+            Prefs.setExportTreeUri(requireContext(), null)
+            updateFolderLabel()
+            Toast.makeText(requireContext(),
+                getString(R.string.folder_changed, Store.folderLabel(requireContext())),
+                Toast.LENGTH_SHORT).show()
+        }
         btnSaveCookie.setOnClickListener {
             var text = cookieInput.text.toString().trim()
             if (text.contains("__session=")) {
@@ -81,6 +113,10 @@ class AccountFragment : Fragment() {
             refresh()
         }
         refresh()
+    }
+
+    private fun updateFolderLabel() {
+        folderCurrent.text = getString(R.string.export_folder_current, Store.folderLabel(requireContext()))
     }
 
     private fun refresh() {

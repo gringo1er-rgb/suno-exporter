@@ -9,6 +9,7 @@ object Prefs {
     private const val KEY_SESSION = "clerk_session"
     private const val KEY_DEVICE = "device_id"
     private const val KEY_NAME_PATTERN = "filename_pattern"
+    private const val KEY_TREE_URI = "export_tree_uri"
 
     private fun get(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -20,6 +21,12 @@ object Prefs {
 
     fun filenamePattern(ctx: Context): String =
         get(ctx).getString(KEY_NAME_PATTERN, "title_artist") ?: "title_artist"
+
+    fun exportTreeUri(ctx: Context): String? = get(ctx).getString(KEY_TREE_URI, null)
+
+    fun setExportTreeUri(ctx: Context, v: String?) {
+        get(ctx).edit().putString(KEY_TREE_URI, v).apply()
+    }
 
     fun setFilenamePattern(ctx: Context, v: String) {
         get(ctx).edit().putString(KEY_NAME_PATTERN, v).apply()

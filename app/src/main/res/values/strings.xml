@@ -45,6 +45,11 @@
     <string name="import_files">Importer…</string>
     <string name="delete_file">Supprimer le fichier</string>
     <string name="name_pattern_title">Nom des fichiers exportés</string>
+    <string name="export_folder_title">Dossier d\'export</string>
+    <string name="export_folder_current">Actuel : %1$s</string>
+    <string name="choose_folder">Choisir un dossier…</string>
+    <string name="reset_folder">Revenir à Téléchargements/SunoExport</string>
+    <string name="folder_changed">Dossier d\'export : %1$s</string>
     <string-array name="name_pattern_options">
         <item>Titre - Artiste</item>
         <item>Titre seul</item>
