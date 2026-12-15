@@ -12,40 +12,51 @@ import javax.crypto.spec.SecretKeySpec
  * "Mango DRM" M4A decryption — same pipeline as the Suno Tracks Exporter
  * browser extension: the rights payload carries an AES-GCM-wrapped content
  * key/iv (user key = SHA-256 of glt), the media itself is AES-CTR.
+ *
+ * Suno a fait évoluer le format du payload par vagues ; ce portage accepte
+ * toutes les variantes connues (glt/fields au niveau racine ou sous "data",
+ * enveloppes encodées en base64 ou hex, AAD = identifiant de clip ou champ
+ * "aad", clés de 16 à 32 octets, média mp4 ou webm) et n'échoue qu'après
+ * avoir tout essayé, avec un message lisible plutôt que la chaîne brute de
+ * Conscrypt (BAD_DECRYPT).
  */
 object MangoCrypto {
 
-    private val counterSeq = AtomicLong(0)
+    private fun sha256(s: String): ByteArray =
+        MessageDigest.getInstance("SHA-256").digest(s.toByteArray())
 
-    private fun decodeKeyMaterial(s: String): ByteArray {
+    /** Variantes de décodage d'une enveloppe : base64 (référence) puis hex. */
+    private fun decodeVariants(s: String): List<ByteArray> {
         val clean = s.trim()
-        if (clean.matches(Regex("^[0-9a-fA-F]+$")) && clean.length % 2 == 0 && !clean.contains('=')) {
-            return ByteArray(clean.length / 2) { i ->
-                clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
-            }
+        val out = ArrayList<ByteArray>(2)
+        try { out.add(android.util.Base64.decode(clean, android.util.Base64.DEFAULT)) } catch (_: Exception) {}
+        if (clean.matches(Regex("^[0-9a-fA-F]+$")) && clean.length % 2 == 0) {
+            try {
+                out.add(ByteArray(clean.length / 2) { i -> clean.substring(i * 2, i * 2 + 2).toInt(16).toByte() })
+            } catch (_: Exception) {}
         }
-        return android.util.Base64.decode(clean, android.util.Base64.DEFAULT)
+        return out
     }
 
     private fun unpackEnvelope(raw: ByteArray, userKey: SecretKeySpec, aad: ByteArray): ByteArray {
+        // Enveloppe GCM : nonce(12) || ciphertext || tag(16). Les tailles 16/32
+        // sans enveloppe désignent une clé déjà en clair (ancienne variante).
         if (raw.size == 16 || raw.size == 32) return raw
-        if (raw.size >= 28) {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, userKey, GCMParameterSpec(128, raw, 0, 12))
-            cipher.updateAAD(aad)
-            return cipher.doFinal(raw, 12, raw.size - 12)
-        }
-        return raw
+        require(raw.size >= 28) { "enveloppe trop courte (${raw.size})" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, userKey, GCMParameterSpec(128, raw, 0, 12))
+        cipher.updateAAD(aad)
+        return cipher.doFinal(raw, 12, raw.size - 12)
     }
 
-    /** AES-CTR with a full 128-bit counter block (WebCrypto length=128). */
+    /** AES-CTR avec compteur 128 bits complet (WebCrypto length=128). */
     private fun ctrXor(data: ByteArray, key: ByteArray, counter: ByteArray): ByteArray {
         val cipher = Cipher.getInstance("AES/CTR/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(counter))
         return cipher.doFinal(data)
     }
 
-    /** AES-CTR where only the low 64 bits increment (WebCrypto length=64). */
+    /** AES-CTR où seuls les 64 bits de poids faible incrémentent (WebCrypto length=64). */
     private fun ctrXor64(data: ByteArray, key: ByteArray, counter: ByteArray): ByteArray {
         val ecb = Cipher.getInstance("AES/ECB/NoPadding")
         ecb.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"))
@@ -57,7 +68,6 @@ object MangoCrypto {
             val n = minOf(16, data.size - i)
             ecb.update(block, 0, 16, keystream)
             for (j in 0 until n) out[i + j] = (data[i + j].toInt() xor keystream[j].toInt()).toByte()
-            // increment last 8 bytes big-endian
             for (b in 15 downTo 8) {
                 val v = (block[b].toInt() and 0xFF) + 1
                 block[b] = (v and 0xFF).toByte()
@@ -68,49 +78,76 @@ object MangoCrypto {
         return out
     }
 
+    private fun looksLikeMedia(data: ByteArray): Boolean {
+        val head = data.copyOfRange(0, minOf(64, data.size))
+        val text = String(head, Charsets.ISO_8859_1)
+        val webm = head.size >= 4 && head[0] == 0x1a.toByte() && head[1] == 0x45.toByte() &&
+            head[2] == 0xdf.toByte() && head[3] == 0xa3.toByte()
+        return text.contains("ftyp") || webm
+    }
+
+    private fun fieldNames(o: JSONObject): String =
+        o.keys().asSequence().sorted().joinToString(",")
+
     /**
-     * Decrypts the encrypted m4a for a clip.
-     * @return plaintext MP4 bytes (Opus or AAC inside).
+     * Déchiffre le média chiffré d'un clip.
+     * @return octets du conteneur ISO-BMFF (Opus ou AAC dedans) ou WebM.
      */
     fun decryptMedia(rights: JSONObject, clipId: String, media: ByteArray): ByteArray {
-        val glt = rights.optString("glt", "")
-        val keyStr = rights.optString("key", "").ifBlank { rights.optJSONObject("data")?.optString("key", "") ?: "" }
-        val ivStr = rights.optString("iv", "").ifBlank { rights.optJSONObject("data")?.optString("iv", "") ?: "" }
-        if (keyStr.isBlank() || ivStr.isBlank()) {
-            throw SunoException("Payload rights sans key/iv (clip $clipId)")
-        }
-        val userKey = SecretKeySpec(
-            MessageDigest.getInstance("SHA-256").digest(glt.toByteArray()), "AES"
-        )
-        val aad = (rights.optString("aad", "").ifBlank { clipId }).toByteArray()
+        val data = rights.optJSONObject("data")
+        val glts = listOf(
+            rights.optString("glt", ""),
+            data?.optString("glt", "") ?: ""
+        ).filter { it.isNotBlank() }.distinct()
+        val keyStr = rights.optString("key", "").ifBlank { data?.optString("key", "") ?: "" }
+        val ivStr = rights.optString("iv", "").ifBlank { data?.optString("iv", "") ?: "" }
+        if (keyStr.isBlank() || ivStr.isBlank())
+            throw SunoException("Payload rights sans key/iv (clip $clipId) — champs : ${fieldNames(rights)}")
+        if (glts.isEmpty())
+            throw SunoException("Payload rights sans glt (clip $clipId) — champs : ${fieldNames(rights)}")
 
-        val contentKey = unpackEnvelope(decodeKeyMaterial(keyStr), userKey, aad).copyOfRange(0, 32)
-        val contentIv = unpackEnvelope(decodeKeyMaterial(ivStr), userKey, aad)
-        val counter = ByteArray(16).also { contentIv.copyInto(it, 0, 0, minOf(16, contentIv.size)) }
+        // AAD : l'implémentation de référence utilise l'identifiant de clip ;
+        // certaines réponses portent un champ "aad" distinct. Les deux, clipId d'abord.
+        val aads = ArrayList<ByteArray>()
+        aads.add(clipId.toByteArray())
+        val aadField = rights.optString("aad", "").ifBlank { data?.optString("aad", "") ?: "" }
+        if (aadField.isNotBlank() && aadField != clipId) aads.add(aadField.toByteArray())
 
-        val plain = try {
-            ctrXor(media, contentKey, counter)
-        } catch (_: Exception) {
-            ctrXor64(media, contentKey, counter)
-        }
-        // Sanity: a decrypted Suno m4a is an ISO-BMFF container ("ftyp" near the start).
-        val head = String(plain, 0, minOf(64, plain.size), Charsets.ISO_8859_1)
-        if (!head.contains("ftyp")) {
-            // try the 64-bit counter variant if we used 128
-            val alt = try { ctrXor64(media, contentKey, counter) } catch (_: Exception) { plain }
-            val altHead = String(alt, 0, minOf(64, alt.size), Charsets.ISO_8859_1)
-            if (!altHead.contains("ftyp")) {
-                throw SunoException("Déchiffrement incohérent (clip $clipId)")
+        val keyVariants = decodeVariants(keyStr)
+        val ivVariants = decodeVariants(ivStr)
+
+        for (glt in glts) {
+            val userKey = SecretKeySpec(sha256(glt), "AES")
+            for (aad in aads) {
+                for (keyRaw in keyVariants) {
+                    for (ivRaw in ivVariants) {
+                        val contentKey = try { unpackEnvelope(keyRaw, userKey, aad) } catch (_: Exception) { continue }
+                        val contentIv = try { unpackEnvelope(ivRaw, userKey, aad) } catch (_: Exception) { continue }
+                        val ck = if (contentKey.size > 32) contentKey.copyOfRange(0, 32) else contentKey
+                        if (ck.size != 16 && ck.size != 24 && ck.size != 32) continue
+                        val counter = ByteArray(16).also { contentIv.copyInto(it, 0, 0, minOf(16, contentIv.size)) }
+                        for (plain in listOfNotNull(
+                            runCatching { ctrXor(media, ck, counter) }.getOrNull(),
+                            runCatching { ctrXor64(media, ck, counter) }.getOrNull()
+                        )) {
+                            if (looksLikeMedia(plain)) return plain
+                        }
+                    }
+                }
             }
-            return alt
         }
-        return plain
+        throw SunoException(
+            "Déchiffrement impossible après toutes variantes (clip $clipId) — " +
+                "champs rights : ${fieldNames(rights)} ; média ${media.size} octets. " +
+                "Les clés expirent vite : relancez l'export."
+        )
     }
 
     fun mediaUrlFor(rights: JSONObject, clipId: String): String {
+        val data = rights.optJSONObject("data")
         rights.optString("media_url").takeIf { it.startsWith("http") }?.let { return it }
-        rights.optJSONObject("data")?.optString("media_url")?.takeIf { it.startsWith("http") }?.let { return it }
-        val urls = rights.optJSONArray("media_urls")
+        data?.optString("media_url")?.takeIf { it.startsWith("http") }?.let { return it }
+        val urls = rights.optJSONArray("media_urls") ?: data?.optJSONArray("media_urls")
         if (urls != null) {
             for (i in 0 until urls.length()) {
                 val o = urls.optJSONObject(i) ?: continue
