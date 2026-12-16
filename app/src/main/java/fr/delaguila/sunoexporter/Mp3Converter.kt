@@ -52,6 +52,7 @@ object Mp3Converter {
 
         val bos = BufferedOutputStream(out, 64 * 1024)
         val raw32 = ByteArray(256 * 1024)
+        val mp3out = java.io.ByteArrayOutputStream(4 * 1024 * 1024)
         try {
             // ID3 first (LAME auto-tag is disabled).
             val year = (meta?.createdAt ?: "").take(4)
@@ -66,7 +67,6 @@ object Mp3Converter {
                 coverBytes = coverBytes,
                 coverMime = coverMime
             )
-            bos.write(id3)
 
             var encoder = Mp3Encoder(sampleRate, channels)
             val info = MediaCodec.BufferInfo()
@@ -97,7 +97,7 @@ object Mp3Converter {
                         val ch = nf.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                         pcmEncoding = pcmEncodingOf(nf)
                         if (sr != sampleRate || ch != channels) {
-                            encoder.flush(bos)
+                            encoder.flush(mp3out)
                             encoder = Mp3Encoder(sr, ch)
                             sampleRate = sr; channels = ch
                         }
@@ -113,7 +113,7 @@ object Mp3Converter {
                                     outBuf.position(offset)
                                     outBuf.limit(offset + n)
                                     outBuf.get(pcm, 0, n)
-                                    encoder.encode(pcm, n, bos)
+                                    encoder.encode(pcm, n, mp3out)
                                     remaining -= n
                                     offset += n
                                 } else {
@@ -125,7 +125,7 @@ object Mp3Converter {
                                     outBuf.limit(offset + n)
                                     outBuf.get(raw32, 0, n)
                                     val w = downmixPcm(raw32, n, pcmEncoding, pcm)
-                                    encoder.encode(pcm, w, bos)
+                                    encoder.encode(pcm, w, mp3out)
                                     remaining -= n
                                     offset += n
                                 }
@@ -136,7 +136,13 @@ object Mp3Converter {
                     }
                 }
             }
-            encoder.flush(bos)
+            encoder.flush(mp3out)
+            // jump3r ne patche jamais sa trame Xing : sans elle, les lecteurs
+            // estiment la durée VBR au débit de la 1re trame → durée gonflée.
+            val mp3 = mp3out.toByteArray()
+            XingPatcher.patch(mp3, (id3.size + mp3.size).toLong())
+            bos.write(id3)
+            bos.write(mp3)
         } finally {
             try { bos.close() } catch (_: Exception) {}
             codec.stop()

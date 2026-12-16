@@ -33,6 +33,18 @@ class Mp3ConverterTest {
         }
         val ext = ctx.getExternalFilesDir(null)
         out.copyTo(File(ext, out.name), overwrite = true)
+        // Avec la trame Xing, l'estimation de MediaExtractor doit être juste.
+        val ex = MediaExtractor()
+        ex.setDataSource(out.path, null)
+        var track = -1
+        for (i in 0 until ex.trackCount) {
+            if (ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) { track = i; break }
+        }
+        ex.selectTrack(track)
+        val estUs = ex.getTrackFormat(track).getLong(MediaFormat.KEY_DURATION)
+        ex.release()
+        val est = estUs / 1_000_000.0
+        assertTrue("$asset → durée extracteur = ${est}s (Xing absent ?)", est in 2.4..3.8)
         val seconds = mp3DurationSeconds(out)
         assertTrue("$asset → durée décodée = ${seconds}s (attendu ~3s), taille=${out.length()}o",
             seconds in 2.4..3.8)
