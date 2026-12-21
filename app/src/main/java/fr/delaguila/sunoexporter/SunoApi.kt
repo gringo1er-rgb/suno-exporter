@@ -67,6 +67,26 @@ internal fun extractDuration(raw: JSONObject): Double {
     return 0.0
 }
 
+/** Paroles : le champ peut arriver en chaîne, objet {lyrics}, tableau de
+ *  lignes/objets, ou niché dans metadata (selon modèle et endpoint). */
+internal fun extractLyrics(raw: JSONObject): String {
+    fun from(v: Any?): String = when (v) {
+        is String -> v
+        is JSONObject -> v.optString("lyrics", "").ifBlank { v.optString("text", "") }
+        is JSONArray -> (0 until v.length()).joinToString("\n") { i ->
+            when (val e = v.opt(i)) {
+                is String -> e
+                is JSONObject -> e.optString("line", "").ifBlank { e.optString("text", "") }
+                else -> ""
+            }
+        }
+        else -> ""
+    }
+    return from(raw.opt("lyrics"))
+        .ifBlank { from(raw.optJSONObject("metadata")?.opt("lyrics")) }
+        .ifBlank { from(raw.optJSONObject("data")?.opt("lyrics")) }
+}
+
 class SunoException(message: String, val status: Int = 0) : Exception(message)
 
 /**
@@ -199,7 +219,7 @@ class SunoApi(private val ctx: Context) {
             else -> raw.optString("tags", "")
         }
         val lyricsObj = raw.optJSONObject("lyrics")
-        val lyrics = raw.optString("lyrics", "").ifBlank { lyricsObj?.optString("lyrics", "") ?: "" }
+        val lyrics = extractLyrics(raw).ifBlank { lyricsObj?.optString("lyrics", "") ?: "" }
         val project = raw.optJSONObject("project")
         return Clip(
             id = id,
@@ -224,6 +244,26 @@ class SunoApi(private val ctx: Context) {
         val root = data.optJSONObject("data") ?: data
         val raw = root.optJSONObject("clip") ?: root
         return normalize(raw)
+    }
+
+    /** GET /api/gen/{id}/aligned_lyrics/v3 — paroles synchronisées (forme tolérante). */
+    suspend fun alignedLyrics(clipId: String): JSONObject =
+        request("/api/gen/$clipId/aligned_lyrics/v3")
+
+    /** Repli : paroles de la page publique suno.com/song/{id} (jamais d'horodatage). */
+    suspend fun publicLyrics(clipId: String): String? = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url("https://suno.com/song/$clipId")
+            .header("User-Agent", UA)
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .get().build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val body = resp.body?.source() ?: return@use null
+            if (!body.request(2L * 1024 * 1024 + 1)) return@use null
+            PublicLyrics.extract(body.readUtf8()) { htmlFragment ->
+                android.text.Html.fromHtml(htmlFragment.replace("\n", "<br>"), android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+            }
+        }
     }
 
     /** POST /api/mango/rights — DRM rights payload for the m4a source. */

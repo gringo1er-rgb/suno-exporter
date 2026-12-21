@@ -65,7 +65,8 @@ object Mp3Converter {
                 track = "",
                 lyrics = meta?.lyrics ?: "",
                 coverBytes = coverBytes,
-                coverMime = coverMime
+                coverMime = coverMime,
+                cues = meta?.lyricsSync ?: emptyList()
             )
 
             var encoder = Mp3Encoder(sampleRate, channels)

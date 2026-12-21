@@ -27,7 +27,7 @@ data class StoredFile(
  */
 object Store {
     const val REL_PATH = "Download/SunoExport/"
-    private val KNOWN_EXT = setOf("m4a", "mp3", "txt")
+    private val KNOWN_EXT = setOf("m4a", "mp3", "txt", "lrc")
 
     private fun tree(ctx: Context): DocumentFile? =
         Prefs.exportTreeUri(ctx)?.let { u ->
@@ -128,6 +128,10 @@ object Store {
     /** Find the .txt sidecar matching an audio file's base name. */
     fun sidecarFor(ctx: Context, file: StoredFile): StoredFile? =
         list(ctx).firstOrNull { it.ext == "txt" && it.baseName == file.baseName }
+
+    /** Optional .lrc companion (paroles synchronisées importées). */
+    fun lrcFor(ctx: Context, file: StoredFile): StoredFile? =
+        list(ctx).firstOrNull { it.ext == "lrc" && it.baseName == file.baseName }
 
     fun readText(ctx: Context, file: StoredFile): String? = try {
         ctx.contentResolver.openInputStream(file.uri)?.use { it.readBytes().decodeToString() }

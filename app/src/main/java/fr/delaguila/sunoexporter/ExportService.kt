@@ -145,8 +145,26 @@ class ExportService : Service() {
     private suspend fun exportOne(api: SunoApi, clip: Clip) {
         // Le feed ne fournit plus la durée ni parfois les paroles : on
         // rafraîchit la fiche du clip si des champs du sidecar manquent.
-        val meta = if (clip.duration <= 0.0 || clip.lyrics.isBlank() || clip.imageUrl.isBlank())
+        var meta = if (clip.duration <= 0.0 || clip.lyrics.isBlank() || clip.imageUrl.isBlank())
             api.clip(clip.id) ?: clip else clip
+        // Paroles synchronisées : endpoint officiel aligned_lyrics (forme
+        // tolérante) ; repli texte : page publique. Un échec ici ne doit
+        // jamais faire échouer l'export audio.
+        var cues = emptyList<LyricsSync.Cue>()
+        var syncSource = ""
+        runCatching { LyricsSync.parseAligned(api.alignedLyrics(clip.id)) }.getOrNull()
+            ?.takeIf { it.isNotEmpty() }?.let {
+                cues = it
+                syncSource = "Suno (aligned_lyrics/v3)"
+                if (meta.lyrics.isBlank()) {
+                    meta = meta.copy(lyrics = it.sortedBy { c -> c.ms }.joinToString("\n") { c -> c.text })
+                }
+            }
+        if (meta.lyrics.isBlank()) {
+            runCatching { api.publicLyrics(clip.id) }.getOrNull()
+                ?.takeIf { it.isNotBlank() }?.let { meta = meta.copy(lyrics = it) }
+        }
+
         val rights = api.mangoRights(clip.id)
         val mediaUrl = MangoCrypto.mediaUrlFor(rights, clip.id)
         val media = api.getBytes(mediaUrl)
@@ -166,8 +184,17 @@ class ExportService : Service() {
 
         val txtUri = Store.insert(applicationContext, "$base.txt", "text/plain")
         txtUri?.let {
-            contentResolver.openOutputStream(it)?.use { os -> os.write(Sidecar.build(meta).toByteArray()) }
+            contentResolver.openOutputStream(it)?.use { os -> os.write(Sidecar.build(meta, cues, syncSource).toByteArray()) }
             Store.finish(applicationContext, it)
+        }
+        if (cues.isNotEmpty()) {
+            val lrcUri = Store.insert(applicationContext, "$base.lrc", "text/plain")
+            lrcUri?.let {
+                contentResolver.openOutputStream(it)?.use { os ->
+                    os.write(LyricsSync.toLrc(cues).toByteArray())
+                }
+                Store.finish(applicationContext, it)
+            }
         }
     }
 
@@ -181,7 +208,15 @@ class ExportService : Service() {
             try {
                 val sidecar = Store.sidecarFor(applicationContext, file)
                 val sidecarText = sidecar?.let { Store.readText(applicationContext, it) }
-                val meta = sidecarText?.let { Sidecar.parse(it) }
+                var meta = sidecarText?.let { Sidecar.parse(it) }
+                if (meta?.lyricsSync?.isEmpty() == true) {
+                    // Repères dans un .lrc compagnon si le sidecar n'en a pas.
+                    val current = meta
+                    Store.lrcFor(applicationContext, file)?.let { l ->
+                        val cues = LyricsSync.parseLrc(Store.readText(applicationContext, l) ?: "")
+                        if (cues.isNotEmpty() && current != null) meta = current.copy(lyricsSync = cues, syncSource = "LRC")
+                    }
+                }
                 var cover: ByteArray? = null
                 var mime = "image/jpeg"
                 var coverError: String? = null
@@ -189,7 +224,8 @@ class ExportService : Service() {
                 if (!imgUrl.startsWith("http") && meta?.clipId?.isNotBlank() == true) {
                     // Sidecar d'une version antérieure sans image_url : on
                     // récupère l'URL depuis la fiche du clip.
-                    imgUrl = runCatching { api.clip(meta.clipId)?.imageUrl ?: "" }.getOrDefault("")
+                    val cid = meta?.clipId.orEmpty()
+                    imgUrl = runCatching { api.clip(cid)?.imageUrl ?: "" }.getOrDefault("")
                 }
                 if (imgUrl.startsWith("http")) {
                     try {
@@ -210,9 +246,10 @@ class ExportService : Service() {
                 if (coverError != null) {
                     errors.add("${file.name}: pochette non récupérée ($coverError)")
                 } else if (Prefs.deleteSourcesAfterConvert(applicationContext)) {
-                    // MP3 créé sans erreur : on retire la source m4a et son sidecar.
+                    // MP3 créé sans erreur : on retire la source m4a et ses sidecars.
                     Store.delete(applicationContext, file.uri)
                     sidecar?.let { Store.delete(applicationContext, it.uri) }
+                    Store.lrcFor(applicationContext, file)?.let { Store.delete(applicationContext, it.uri) }
                 }
             } catch (e: Exception) {
                 errors.add("${file.name}: ${e.message}")
@@ -231,7 +268,7 @@ class ExportService : Service() {
             else -> raw.optString("tags", "")
         }
         val lyricsObj = raw.optJSONObject("lyrics")
-        val lyrics = raw.optString("lyrics", "").ifBlank { lyricsObj?.optString("lyrics", "") ?: "" }
+        val lyrics = extractLyrics(raw).ifBlank { lyricsObj?.optString("lyrics", "") ?: "" }
         return Clip(
             id = id,
             title = raw.optString("title").ifBlank { "Suno Track" },
