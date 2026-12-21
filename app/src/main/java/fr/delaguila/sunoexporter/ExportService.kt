@@ -142,27 +142,51 @@ class ExportService : Service() {
         finishJob("Export terminé", errors)
     }
 
+    /** Paroles d'un clip : aligned_lyrics (repères ms) sinon page publique.
+     *  Renvoie null si aucune source ne répond — l'export/conversion continue sans.
+     *  Les causes d'échec sont remontées pour le diagnostic (notification + logcat). */
+    var lastLyricsError: String? = null
+        private set
+
+    private suspend fun fetchLyrics(api: SunoApi, clipId: String): Triple<String, List<LyricsSync.Cue>, String>? {
+        val alignedErr = runCatching { LyricsSync.parseAligned(api.alignedLyrics(clipId)) }
+            .fold(
+                onSuccess = { cues ->
+                    if (cues.isNotEmpty()) {
+                        val text = cues.sortedBy { c -> c.ms }.joinToString("\n") { c -> c.text }
+                        lastLyricsError = null
+                        return Triple(text, cues, "Suno (aligned_lyrics/v3)")
+                    }
+                    "réponse vide"
+                },
+                onFailure = { it.message ?: it.javaClass.simpleName }
+            )
+        val public = runCatching { api.publicLyrics(clipId) }
+        val publicText = public.getOrNull()
+        if (public.isSuccess && !publicText.isNullOrBlank()) {
+            lastLyricsError = null
+            return Triple(publicText, emptyList(), "Page publique Suno")
+        }
+        val publicErr = public.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+            ?: "aucun texte extrait"
+        lastLyricsError = "aligned_lyrics: $alignedErr ; page publique: $publicErr"
+        android.util.Log.i("SunoExporter", "fetchLyrics($clipId) échoué: $lastLyricsError")
+        return null
+    }
+
     private suspend fun exportOne(api: SunoApi, clip: Clip) {
         // Le feed ne fournit plus la durée ni parfois les paroles : on
         // rafraîchit la fiche du clip si des champs du sidecar manquent.
         var meta = if (clip.duration <= 0.0 || clip.lyrics.isBlank() || clip.imageUrl.isBlank())
             api.clip(clip.id) ?: clip else clip
-        // Paroles synchronisées : endpoint officiel aligned_lyrics (forme
-        // tolérante) ; repli texte : page publique. Un échec ici ne doit
-        // jamais faire échouer l'export audio.
         var cues = emptyList<LyricsSync.Cue>()
         var syncSource = ""
-        runCatching { LyricsSync.parseAligned(api.alignedLyrics(clip.id)) }.getOrNull()
-            ?.takeIf { it.isNotEmpty() }?.let {
-                cues = it
-                syncSource = "Suno (aligned_lyrics/v3)"
-                if (meta.lyrics.isBlank()) {
-                    meta = meta.copy(lyrics = it.sortedBy { c -> c.ms }.joinToString("\n") { c -> c.text })
-                }
-            }
         if (meta.lyrics.isBlank()) {
-            runCatching { api.publicLyrics(clip.id) }.getOrNull()
-                ?.takeIf { it.isNotBlank() }?.let { meta = meta.copy(lyrics = it) }
+            // Un échec ici ne doit jamais faire échouer l'export audio.
+            fetchLyrics(api, clip.id)?.let { (text, parsed, source) ->
+                meta = meta.copy(lyrics = text)
+                cues = parsed; syncSource = source
+            }
         }
 
         val rights = api.mangoRights(clip.id)
@@ -215,6 +239,45 @@ class ExportService : Service() {
                     Store.lrcFor(applicationContext, file)?.let { l ->
                         val cues = LyricsSync.parseLrc(Store.readText(applicationContext, l) ?: "")
                         if (cues.isNotEmpty() && current != null) meta = current.copy(lyricsSync = cues, syncSource = "LRC")
+                    }
+                }
+                // v1.13 : sidecar sans paroles (export d'une version antérieure
+                // ou échec réseau à l'export) → nouvelle tentative ici, et TXT
+                // réécrit sur place pour ne pas retenter à chaque conversion.
+                val cur = meta
+                if (cur != null && cur.lyrics.isBlank() && cur.clipId.isNotBlank()) {
+                    val got = fetchLyrics(api, cur.clipId)
+                    if (got != null) {
+                        val (text, parsed, source) = got
+                        val updated = cur.copy(lyrics = text, lyricsSync = parsed, syncSource = source)
+                        meta = updated
+                        sidecar?.let { sc ->
+                            runCatching {
+                                contentResolver.openOutputStream(sc.uri)?.use { os ->
+                                    os.write(Sidecar.build(updated, parsed, source).toByteArray())
+                                }
+                            }
+                        }
+                        if (parsed.isNotEmpty()) {
+                            val lrcUri = Store.insert(applicationContext, file.baseName + ".lrc", "text/plain")
+                            if (lrcUri != null) {
+                                contentResolver.openOutputStream(lrcUri)?.use { it.write(LyricsSync.toLrc(parsed).toByteArray()) }
+                                Store.finish(applicationContext, lrcUri)
+                            }
+                        }
+                    } else {
+                        // Trace la cause dans le TXT (reformatée à chaque tentative)
+                        // pour le diagnostic sans polluer l'interface.
+                        val reason = lastLyricsError ?: "sources indisponibles"
+                        sidecar?.let { sc ->
+                            runCatching {
+                                val base = (sidecarText ?: "").lineSequence()
+                                    .filterNot { it.startsWith("lyrics_error:") }.joinToString("\n")
+                                contentResolver.openOutputStream(sc.uri)?.use { os ->
+                                    os.write((base.trimEnd() + "\nlyrics_error: $reason\n").toByteArray())
+                                }
+                            }
+                        }
                     }
                 }
                 var cover: ByteArray? = null

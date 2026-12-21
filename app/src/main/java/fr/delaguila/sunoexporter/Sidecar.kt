@@ -15,25 +15,32 @@ object Sidecar {
         "lyrics_sync_source"
     )
 
-    fun build(clip: Clip, cues: List<LyricsSync.Cue> = emptyList(), syncSource: String = ""): String = buildString {
-        appendLine("title: ${clip.title}")
-        appendLine("artist: ${clip.artist}")
-        appendLine("album: Suno AI Music")
-        appendLine("tags: ${clip.tags}")
-        appendLine("model: ${clip.model}")
-        appendLine("duration: ${clip.duration}")
-        appendLine("created_at: ${clip.createdAt}")
-        appendLine("clip_id: ${clip.id}")
-        appendLine("workspace_id: ${clip.workspaceId}")
-        appendLine("image_url: ${clip.imageUrl}")
-        appendLine("prompt: ${clip.prompt.replace("\n", "\\n")}")
+    fun build(clip: Clip, cues: List<LyricsSync.Cue> = emptyList(), syncSource: String = ""): String =
+        build(
+            Meta(clip.title, clip.artist, "Suno AI Music", clip.tags, clip.model, clip.duration,
+                clip.createdAt, clip.id, clip.workspaceId, clip.imageUrl, clip.prompt, clip.lyrics),
+            cues, syncSource
+        )
+
+    fun build(meta: Meta, cues: List<LyricsSync.Cue> = emptyList(), syncSource: String = ""): String = buildString {
+        appendLine("title: ${meta.title}")
+        appendLine("artist: ${meta.artist}")
+        appendLine("album: ${meta.album}")
+        appendLine("tags: ${meta.tags}")
+        appendLine("model: ${meta.model}")
+        appendLine("duration: ${meta.duration}")
+        appendLine("created_at: ${meta.createdAt}")
+        appendLine("clip_id: ${meta.clipId}")
+        appendLine("workspace_id: ${meta.workspaceId}")
+        appendLine("image_url: ${meta.imageUrl}")
+        appendLine("prompt: ${meta.prompt.replace("\n", "\\n")}")
         if (cues.isNotEmpty()) {
             appendLine("lyrics_sync_source: $syncSource")
             appendLine("lyrics_sync:")
             appendLine(LyricsSync.toLrc(cues))
         }
         appendLine("lyrics:")
-        appendLine(clip.lyrics)
+        appendLine(meta.lyrics)
     }
 
     data class Meta(

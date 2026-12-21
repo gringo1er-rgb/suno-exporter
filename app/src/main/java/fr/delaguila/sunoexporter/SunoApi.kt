@@ -257,12 +257,17 @@ class SunoApi(private val ctx: Context) {
             .header("Accept-Language", "en-US,en;q=0.9")
             .get().build()
         http.newCall(req).execute().use { resp ->
+            android.util.Log.i("SunoExporter", "publicLyrics($clipId): HTTP ${resp.code}, ${resp.body?.contentLength()} octets")
             if (!resp.isSuccessful) return@use null
-            val body = resp.body?.source() ?: return@use null
-            if (!body.request(2L * 1024 * 1024 + 1)) return@use null
-            PublicLyrics.extract(body.readUtf8()) { htmlFragment ->
+            val len = resp.body?.contentLength() ?: -1L
+            if (len > 2L * 1024 * 1024) return@use null
+            val html = resp.body?.string() ?: return@use null
+            if (html.length > 2 * 1024 * 1024) return@use null
+            val out = PublicLyrics.extract(html) { htmlFragment ->
                 android.text.Html.fromHtml(htmlFragment.replace("\n", "<br>"), android.text.Html.FROM_HTML_MODE_LEGACY).toString()
             }
+            if (out == null) android.util.Log.i("SunoExporter", "publicLyrics: extraction nulle sur ${html.length} octets (heading=${PublicLyrics.hasLyricsHeading(html)})")
+            out
         }
     }
 

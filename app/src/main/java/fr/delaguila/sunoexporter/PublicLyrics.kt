@@ -34,6 +34,27 @@ object PublicLyrics {
 
     private fun flat(value: String) = value.trim().replace(Regex("\\s+"), " ")
 
+    /** Données flight : `\[`, `\]`, `\'`, `\n` littéraux → texte propre. */
+    internal fun unescapeFlight(t: String): String {
+        if (!t.contains('\\')) return t
+        val out = StringBuilder(t.length)
+        var i = 0
+        while (i < t.length) {
+            val c = t[i]
+            if (c == '\\' && i + 1 < t.length) {
+                when (val n = t[i + 1]) {
+                    'n' -> { out.append('\n'); i += 2; continue }
+                    't' -> { out.append('\t'); i += 2; continue }
+                    '[', ']', '\\', '\'', '"' -> { out.append(n); i += 2; continue }
+                }
+            }
+            out.append(c); i++
+        }
+        return out.toString()
+    }
+
+    fun hasLyricsHeading(html: String): Boolean = heading.containsMatchIn(html)
+
     /** @param htmlText convertit un fragment HTML visible en texte brut. */
     fun extract(html: String, htmlText: (String) -> String): String? {
         val p = heading.find(html)?.groupValues?.get(1) ?: return null
@@ -49,12 +70,12 @@ object PublicLyrics {
             }.getOrNull()
         }.joinToString("")
         val bytes = rows.toByteArray(Charsets.UTF_8)
-        val prefix = flat(visible)
+        val prefix = flat(unescapeFlight(visible))
         return textStart.findAll(rows).take(200).mapNotNull { m ->
             val size = m.groupValues[1].toIntOrNull(16)?.takeIf { it in 1..96000 } ?: return@mapNotNull null
             val start = rows.substring(0, m.range.last + 1).toByteArray(Charsets.UTF_8).size
             if (start + size > bytes.size) null
-            else String(bytes, start, size, Charsets.UTF_8).trim()
+            else unescapeFlight(String(bytes, start, size, Charsets.UTF_8).trim())
         }.filter { flat(it).startsWith(prefix) }.distinct().singleOrNull()
     }
 }
