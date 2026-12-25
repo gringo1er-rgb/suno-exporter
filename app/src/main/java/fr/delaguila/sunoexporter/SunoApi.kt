@@ -105,7 +105,7 @@ class SunoApi(private val ctx: Context) {
         const val API_BASE = "https://studio-api-prod.suno.com"
         const val MANGO_CDN = "https://d2lwuy8qc234o3.cloudfront.net"
         private const val UA =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
         private val JSON_MT = "application/json".toMediaType()
     }
 

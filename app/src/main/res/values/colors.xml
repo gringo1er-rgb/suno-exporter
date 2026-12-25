@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand">#7C4DFF</color>
-    <color name="brand_dark">#4A148C</color>
-    <color name="ic_launcher_background">#1A1033</color>
+    <color name="brand">#7C3AED</color>
+    <color name="brand_dark">#3B1E8A</color>
+    <color name="splash_bg">#0B0914</color>
+    <color name="ic_launcher_background">#1E1047</color>
 </resources>

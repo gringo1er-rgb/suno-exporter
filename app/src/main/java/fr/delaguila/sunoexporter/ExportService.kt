@@ -25,7 +25,8 @@ data class JobState(
     val current: Int = 0,
     val total: Int = 0,
     val message: String = "",
-    val errors: List<String> = emptyList()
+    val errors: List<String> = emptyList(),
+    val finishedAt: Long = 0L
 )
 
 class ExportService : Service() {
@@ -33,6 +34,7 @@ class ExportService : Service() {
     companion object {
         const val ACTION_EXPORT = "fr.delaguila.sunoexporter.EXPORT"
         const val ACTION_CONVERT = "fr.delaguila.sunoexporter.CONVERT"
+        const val ACTION_CANCEL = "fr.delaguila.sunoexporter.CANCEL"
         const val EXTRA_CLIPS = "clips"
         const val EXTRA_URIS = "uris"
         private const val CHANNEL_ID = "suno_export"
@@ -42,6 +44,28 @@ class ExportService : Service() {
 
         val state = MutableStateFlow(JobState())
         private var runningJob: Job? = null
+
+        fun clearStatus() {
+            if (!state.value.running) {
+                state.value = JobState()
+            }
+        }
+
+        fun cancel(ctx: Context) {
+            runningJob?.cancel()
+            runningJob = null
+            if (state.value.running) {
+                state.value = JobState(
+                    running = false,
+                    message = "Opération annulée",
+                    errors = state.value.errors,
+                    finishedAt = System.currentTimeMillis()
+                )
+            }
+            runCatching {
+                ctx.stopService(Intent(ctx, ExportService::class.java))
+            }
+        }
 
         fun exportClips(ctx: Context, clips: List<Clip>) {
             val arr = JSONArray()
@@ -72,12 +96,24 @@ class ExportService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
+        val action = intent?.action
+        if (action == ACTION_CANCEL) {
+            runningJob?.cancel()
+            runningJob = null
+            state.value = JobState(
+                running = false,
+                message = "Opération annulée",
+                errors = state.value.errors,
+                finishedAt = System.currentTimeMillis()
+            )
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (runningJob?.isActive == true) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
         startForeground(NOTIF_ID, buildNotification("Démarrage…"))
-        val action = intent?.action
         when (action) {
             ACTION_EXPORT -> {
                 val json = intent.getStringExtra(EXTRA_CLIPS) ?: "[]"
@@ -135,6 +171,8 @@ class ExportService : Service() {
             update("export", i, arr.length(), "Export de « ${clip.title} »", errors)
             try {
                 exportOne(api, clip)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 errors.add("${clip.title}: ${e.message}")
             }
@@ -314,6 +352,8 @@ class ExportService : Service() {
                     sidecar?.let { Store.delete(applicationContext, it.uri) }
                     Store.lrcFor(applicationContext, file)?.let { Store.delete(applicationContext, it.uri) }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 errors.add("${file.name}: ${e.message}")
             }
@@ -359,7 +399,7 @@ class ExportService : Service() {
     }
 
     private fun finishJob(message: String, errors: List<String>) {
-        state.value = JobState(false, "", 0, 0, message, errors)
+        state.value = JobState(false, "", 0, 0, message, errors, System.currentTimeMillis())
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val pi = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE

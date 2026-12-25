@@ -3,7 +3,18 @@ package fr.delaguila.sunoexporter
 import android.content.Context
 import java.util.UUID
 
-/** Persisted session state: Clerk __session cookie, stable device id. */
+enum class ThemeMode(val key: String) {
+    SYSTEM("system"),
+    DARK("dark"),
+    LIGHT("light");
+
+    companion object {
+        fun fromKey(key: String?): ThemeMode =
+            entries.firstOrNull { it.key == key } ?: SYSTEM
+    }
+}
+
+/** Persisted session state: Clerk __session cookie, stable device id, preferences. */
 object Prefs {
     private const val FILE = "sunoexp"
     private const val KEY_SESSION = "clerk_session"
@@ -11,6 +22,7 @@ object Prefs {
     private const val KEY_NAME_PATTERN = "filename_pattern"
     private const val KEY_TREE_URI = "export_tree_uri"
     private const val KEY_DELETE_SOURCES = "delete_sources_after_convert"
+    private const val KEY_THEME_MODE = "theme_mode"
 
     private fun get(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -23,7 +35,15 @@ object Prefs {
     fun filenamePattern(ctx: Context): String =
         get(ctx).getString(KEY_NAME_PATTERN, "title_artist") ?: "title_artist"
 
+    fun setFilenamePattern(ctx: Context, v: String) {
+        get(ctx).edit().putString(KEY_NAME_PATTERN, v).apply()
+    }
+
     fun exportTreeUri(ctx: Context): String? = get(ctx).getString(KEY_TREE_URI, null)
+
+    fun setExportTreeUri(ctx: Context, v: String?) {
+        get(ctx).edit().putString(KEY_TREE_URI, v).apply()
+    }
 
     fun deleteSourcesAfterConvert(ctx: Context): Boolean =
         get(ctx).getBoolean(KEY_DELETE_SOURCES, true)
@@ -32,12 +52,11 @@ object Prefs {
         get(ctx).edit().putBoolean(KEY_DELETE_SOURCES, v).apply()
     }
 
-    fun setExportTreeUri(ctx: Context, v: String?) {
-        get(ctx).edit().putString(KEY_TREE_URI, v).apply()
-    }
+    fun themeMode(ctx: Context): ThemeMode =
+        ThemeMode.fromKey(get(ctx).getString(KEY_THEME_MODE, ThemeMode.SYSTEM.key))
 
-    fun setFilenamePattern(ctx: Context, v: String) {
-        get(ctx).edit().putString(KEY_NAME_PATTERN, v).apply()
+    fun setThemeMode(ctx: Context, mode: ThemeMode) {
+        get(ctx).edit().putString(KEY_THEME_MODE, mode.key).apply()
     }
 
     fun deviceId(ctx: Context): String {
